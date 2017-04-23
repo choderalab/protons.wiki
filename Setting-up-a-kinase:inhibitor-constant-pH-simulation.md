@@ -3,43 +3,79 @@
  Please post any errors you might have on the constph slack channel so I can look
  into them when I get back.
 
- Note: You may want to try this without a ligand first.
- While the code should support it in theory, the ligand inclusion from
-  a structure perspective is in no way streamlined yet. I'll add instructions at the end on how
-  to give that a try.
+***Note:*** You may want to try this without a ligand first.
+While the code should support it in theory, the ligand inclusion from a structure perspective is in no way streamlined yet.
+I'll add instructions at the end on how to give that a try.
 
- ## Procedure
+## Procedure
 
-* Grab a kinase structure from the pdb finder repo
+The most complete example is under [`tests/test_ff.py`](https://github.com/choderalab/protons/blob/master/protons/tests/test_ff.py#L39-L87) in the
+`test_create_peptide_simulation_using_protons_xml` test function, but the required steps are detailed below.
 
-* Manually rename all histidines to HIP, all ASP to AS4 and all GLU to GL4.
+### Grab a kinase structure from the [`pdbfinder`](https://github.com/choderalab/pdbfinder) repo
 
-Use `app.modeler` to add any missing atoms, which should include some hydrogens.
-To help you, there are templates linked through the
-`protons.ff` module.
+### Manually rename residues to their titratable forms
+* all histidines to `HIP`
+* all `ASP` to `AS4`
+* all `GLU` to `GL4`.
 
-protonsff
-hydrogens
-bonds
-ions
-gaff
+### Use `app.modeler` to add any missing atoms, which should include some hydrogens.
+
+To help you, paths to useful OpenMM-format `xml` files are provided as [variables in the `protons.ff` module](https://github.com/choderalab/protons/blob/master/protons/ff.py):
+* `protonsff`
+* `hydrogens`
+* `bonds`
+* `ions`
+* `gaff`
 
 Be sure to load the provided bond definitions into topology before reading a pdb(x) file to be able to recognize residues correctly.
-You will also need to load the hydrogen definitions into modeller before adding hydrogens.
 
-Use modeller to add solvent, and include some salt. You can use the standard water models included with openmm.
-The ion models are provided through the ff module.
+### You will also need to load the hydrogen definitions into `app.Modeller` before adding hydrogens; use can feed the `protons.ff.hydrogens` file path to [Modeller.loadHydrogenDefinitions()](http://docs.openmm.org/7.1.0/api-python/generated/simtk.openmm.app.modeller.Modeller.html#simtk.openmm.app.modeller.Modeller.loadHydrogenDefinitions) for this:
+```python
+modeller.loadHydrogenDefinitions(protons.ff.hydrogens)
+```
 
-Minimize, and simulate using the ForceFieldProtonDrive
+### Use `app.Modeller` to add solvent, and include some salt. 
+You can use the standard water models included with openmm.
+The ion models are [provided through the `ff` module](https://github.com/choderalab/protons/blob/master/protons/ff.py) (e.g. `protons.ff.ions_tip3p`).
 
-The most complete example is probably under tests/test_ff.py in the
-test_create_peptide_simulation_using_protons_xml test function.
+### Minimize the system normally
 
+### Simulate using the `ForceFieldProtonDrive`.
+
+Rough example:
+```python
+
+    from openmmtools.integrators import BAOABIntegrator
+
+    integrator = BAOABIntegrator(temperature, friction, dt)
+    integrator.setConstraintTolerance(constraintTolerance)
+
+    driver = ForceFieldProtonDrive(
+        system, temperature, 7.0, [ff.protonsff],
+        topology, integrator, debug=False, pressure=pressure,
+        ncmc_steps_per_trial=1, implicit=False, cationName="NA",
+        anionName="CL")
+
+    simulation = app.Simulation(
+        topology,
+        system,
+        driver.compound_integrator,
+        platform)
+    simulation.context.setPositions(positions)
+    simulation.context.setVelocitiesToTemperature(temperature)
+
+    # Run simulation by alternating between integration and protonation state update
+    for iteration in range(niterations):
+        simulation.step(nsteps_per_iteration)
+        driver.update(simulation.context, nattempts=nattempts_per_iteration)
+```
 
 
 ## Ligands
 
-The protons.ligands module provides tools to parametrize a ligand. This requires schrodinger and openeye tools.
+The `protons.ligands` module provides tools to parametrize a ligand. 
+This requires `schrodinger` and `openeye` tools.
 
 Use the generate_protons_ffxml function. It is recommended to provide it with a mae file, but a mol2 file should also work.
 Make sure that all atoms have unique names, and match the pdb file you will use to simulate. You will also need to make sure that all possible protons
